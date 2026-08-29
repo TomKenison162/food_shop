@@ -23,13 +23,23 @@ export interface TrainResult {
   trained: boolean;
   reason?: string;
   sampleCount?: number;
+  /** Leave-one-out accuracy. Kept for readability — macroF1 is what actually gates. */
   accuracy?: number;
   baselineAccuracy?: number;
+  /** Leave-one-out macro F1 — the metric that decides beatsBaseline. */
+  macroF1?: number;
+  baselineMacroF1?: number;
 }
 
 export interface TrainingSet {
   X: number[][];
   y: number[];
+  /**
+   * servedDate for each row in X/y, same index. Not used by the ordinary
+   * leave-one-out gate (order-independent), only by a temporal evaluation
+   * that needs to know what happened before what.
+   */
+  dates: string[];
   fromOffers: number;
   fromReplies: number;
   excludedNotHome: number;
@@ -59,6 +69,7 @@ export async function buildTrainingSet(userId: number): Promise<TrainingSet> {
   requireUserId(userId, "buildTrainingSet");
   const X: number[][] = [];
   const y: number[] = [];
+  const dates: string[] = [];
 
   // Recipe character (effort, richness, carb base) is derived rather than
   // stored: unlike weather or pantry state it doesn't drift, so there's
@@ -114,6 +125,7 @@ export async function buildTrainingSet(userId: number): Promise<TrainingSet> {
   for (const { offer, meal } of offerRows) {
     X.push(toVector(offer, meal));
     y.push(offer.wasChosen ? 1 : 0);
+    dates.push(offer.servedDate);
   }
 
   const replyRows = await db
@@ -148,16 +160,18 @@ export async function buildTrainingSet(userId: number): Promise<TrainingSet> {
       }
       X.push(toVector(history, meal));
       y.push(history.rating >= 4 ? 1 : 0);
+      dates.push(history.servedDate);
       fromReplies++;
       continue;
     }
 
     X.push(toVector(history, meal));
     y.push(history.accepted ? 1 : 0);
+    dates.push(history.servedDate);
     fromReplies++;
   }
 
-  return { X, y, fromOffers: offerRows.length, fromReplies, excludedNotHome, excludedAmbivalent };
+  return { X, y, dates, fromOffers: offerRows.length, fromReplies, excludedNotHome, excludedAmbivalent };
 }
 
 /**
@@ -188,21 +202,30 @@ export async function trainModel(userId: number): Promise<TrainResult> {
     };
   }
 
-  // Only ship a model that demonstrably beats guessing the majority class.
-  // Storing one that doesn't would make selection *worse* than the random
-  // fallback: it adds confident noise on top of rules that already work.
+  // Only ship a model that demonstrably beats guessing the majority class —
+  // gated on macro F1, not raw accuracy. A real user's replies land 80-90%
+  // negative (declines outnumber accepts, and the offer mechanism manufactures
+  // 2 negatives per reply on top of that), so a model that has learned
+  // nothing but "always decline" scores accuracy *exactly equal* to the
+  // baseline — accuracy alone can never catch that. Macro F1 can: recall on
+  // a class the model never predicts is 0, so "always decline" scores far
+  // below its own accuracy, and beating it means the model has actually
+  // identified some accepted meals, not just echoed the base rate.
   const evaluation = await leaveOneOutEvaluate(X, y);
   if (!evaluation.beatsBaseline) {
     await db.delete(mlModel).where(eq(mlModel.userId, userId));
     return {
       trained: false,
       reason:
-        `Model scored ${(evaluation.accuracy * 100).toFixed(0)}% vs a ` +
-        `${(evaluation.baselineAccuracy * 100).toFixed(0)}% majority-class baseline — ` +
+        `Model scored ${(evaluation.accuracy * 100).toFixed(0)}% accuracy ` +
+        `(macro F1 ${evaluation.macroF1.toFixed(2)}) vs a ${(evaluation.baselineAccuracy * 100).toFixed(0)}% ` +
+        `majority-class baseline (macro F1 ${evaluation.baselineMacroF1.toFixed(2)}) — ` +
         `not better than guessing, so it's not being used yet.`,
       sampleCount: y.length,
       accuracy: evaluation.accuracy,
       baselineAccuracy: evaluation.baselineAccuracy,
+      macroF1: evaluation.macroF1,
+      baselineMacroF1: evaluation.baselineMacroF1,
     };
   }
 
@@ -216,6 +239,8 @@ export async function trainModel(userId: number): Promise<TrainResult> {
     sampleCount: y.length,
     accuracy: String(evaluation.accuracy),
     baselineAccuracy: String(evaluation.baselineAccuracy),
+    macroF1: String(evaluation.macroF1),
+    baselineMacroF1: String(evaluation.baselineMacroF1),
   });
 
   return {
@@ -223,6 +248,8 @@ export async function trainModel(userId: number): Promise<TrainResult> {
     sampleCount: y.length,
     accuracy: evaluation.accuracy,
     baselineAccuracy: evaluation.baselineAccuracy,
+    macroF1: evaluation.macroF1,
+    baselineMacroF1: evaluation.baselineMacroF1,
   };
 }
 

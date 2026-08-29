@@ -419,7 +419,19 @@ export const mlModel = pgTable("ml_model", {
   modelDataBase64: text("model_data_base64").notNull(),
   sampleCount: integer("sample_count").notNull(),
   trainedAt: timestamp("trained_at", { withTimezone: true }).notNull().defaultNow(),
-  /** Leave-one-out accuracy, and the majority-class rate it had to beat. */
+  /** Leave-one-out accuracy, and the majority-class rate it had to beat. Kept for readability; not what gated this model. */
   accuracy: numeric("accuracy", { precision: 5, scale: 4 }),
   baselineAccuracy: numeric("baseline_accuracy", { precision: 5, scale: 4 }),
+  /**
+   * Leave-one-out macro F1 — the metric that actually decided whether this
+   * model shipped. Accuracy can't distinguish "learned something real" from
+   * "learned to always say no", because a real user's replies are skewed
+   * enough (declines outnumber accepts, and the offer mechanism manufactures
+   * 2 negatives per reply) that always guessing the majority class scores
+   * accuracy equal to the baseline by construction. Macro F1 can't be fooled
+   * the same way: a class the model never predicts scores zero recall on
+   * that class, so the trivial baseline scores far below its own accuracy.
+   */
+  macroF1: numeric("macro_f1", { precision: 5, scale: 4 }),
+  baselineMacroF1: numeric("baseline_macro_f1", { precision: 5, scale: 4 }),
 });

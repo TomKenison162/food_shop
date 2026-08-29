@@ -92,8 +92,16 @@ export async function sendWeeklyDigest(
 
   const best = [...rated].sort((a, b) => (b.history.rating ?? 0) - (a.history.rating ?? 0))[0];
 
+  // macroF1 is what actually gated this model; accuracy alone can't tell
+  // "learned something real" from "learned to always say no" once replies
+  // skew as negative as a real week's worth usually does. Guarded for models
+  // trained before that field existed.
+  const macroF1Note =
+    model?.macroF1 !== null && model?.macroF1 !== undefined
+      ? ` (macro F1 ${Number(model.macroF1).toFixed(2)} vs ${Number(model.baselineMacroF1).toFixed(2)} baseline)`
+      : "";
   const modelLine = model
-    ? `Trained on ${model.sampleCount} examples, scoring ${(Number(model.accuracy) * 100).toFixed(0)}% against a ${(Number(model.baselineAccuracy) * 100).toFixed(0)}% baseline.`
+    ? `Trained on ${model.sampleCount} examples, scoring ${(Number(model.accuracy) * 100).toFixed(0)}% against a ${(Number(model.baselineAccuracy) * 100).toFixed(0)}% baseline${macroF1Note}.`
     : `Not in use yet. ${labelled.length} labelled ${labelled.length === 1 ? "reply" : "replies"} so far; it starts once there are enough of both kinds and it can beat guessing.`;
 
   const html = `
