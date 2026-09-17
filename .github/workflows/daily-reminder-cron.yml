@@ -1,13 +1,26 @@
 name: Daily dinner reminder
 
-# Runs hourly (GitHub Actions has no per-plan frequency limit, unlike
-# Vercel's Hobby cron which is capped at once/day). The route no-ops until
-# 17:00 Europe/London, which is what keeps the reminder correct across the
-# GMT/BST switch without editing this expression twice a year. This is the
-# primary trigger; vercel.json's daily cron is a backup.
+# Polls every 10 minutes (GitHub Actions has no per-plan frequency limit,
+# unlike Vercel's Hobby cron which is capped at once/day). The route no-ops
+# until 17:00 Europe/London, which is what keeps the reminder correct across
+# the GMT/BST switch without editing this expression twice a year. This is
+# the primary trigger; vercel.json's daily cron is a backup.
+#
+# Offset to minute 4 past the mark rather than "0 * * * *", and every 10
+# minutes rather than hourly. GitHub's own docs warn that scheduled workflows
+# are most likely to be delayed "at the start of every hour", because that's
+# when the largest share of every OTHER scheduled workflow on the platform
+# also fires — and ":00 every hour" is exactly what this used to be set to.
+# Real emails were landing 1-4 hours late on several days, always by the same
+# amount for every user in the same run, which only makes sense if the
+# trigger itself fired late rather than anything downstream. Off-peak timing
+# plus six chances an hour instead of one is a free, no-signup mitigation;
+# if delays persist despite this, the real fix is moving off GitHub Actions'
+# scheduler entirely (Vercel Cron on a paid plan, or an external pinger like
+# cron-job.org or Upstash QStash), not tightening this further.
 on:
   schedule:
-    - cron: "0 * * * *"
+    - cron: "4,14,24,34,44,54 * * * *"
   workflow_dispatch:
     inputs:
       force:
