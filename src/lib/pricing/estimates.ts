@@ -45,7 +45,7 @@ interface KeywordRule {
 
 // Ordered most-specific first; the first matching category wins.
 const KEYWORD_FALLBACKS: KeywordRule[] = [
-  { keywords: ["scallop", "prawn", "salmon", "cod", "fish", "mussel", "seafood"], price: 6.0 },
+  { keywords: ["scallop", "prawn", "salmon", "cod", "haddock", "sea bass", "mackerel", "fish", "mussel", "seafood"], price: 6.0 },
   { keywords: ["beef", "lamb", "duck", "venison", "steak"], price: 6.0 },
   { keywords: ["chicken", "pork", "turkey", "bacon", "sausage", "mince"], price: 4.0 },
   { keywords: ["cheese", "cream", "butter", "milk", "yoghurt", "paneer", "halloumi"], price: 1.8 },

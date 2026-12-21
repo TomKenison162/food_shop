@@ -17,6 +17,9 @@ const SHELF_LIFE_DAYS: Record<string, number> = {
   fish: 2,
   salmon: 2,
   cod: 2,
+  haddock: 2,
+  "sea bass": 2,
+  mackerel: 2,
   mince: 2,
   // fresh meat
   chicken: 3,
