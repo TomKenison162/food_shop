@@ -21,6 +21,7 @@ const SHELF_LIFE_DAYS: Record<string, number> = {
   "sea bass": 2,
   mackerel: 2,
   mince: 2,
+  liver: 2,
   // fresh meat
   chicken: 3,
   turkey: 3,
@@ -86,6 +87,7 @@ const SHELF_LIFE_DAYS: Record<string, number> = {
   noodle: 180,
   couscous: 180,
   lentil: 180,
+  barley: 180,
   flour: 180,
   sugar: 180,
   breadcrumb: 90,

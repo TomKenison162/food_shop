@@ -1,6 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "./db/client";
-import { users } from "./db/schema";
+import { approvedQueue, mealRejections, meals, users } from "./db/schema";
+import { unseenMealIds } from "./approvals";
 import { requireUserId } from "./userGuard";
 
 export { requireUserId };
@@ -80,7 +81,6 @@ export async function copyApprovals(fromUserId: number, toUserId: number): Promi
   requireUserId(toUserId, "copyApprovals(to)");
   if (fromUserId === toUserId) throw new Error("copyApprovals: source and target are the same user.");
 
-  const { approvedQueue } = await import("./db/schema");
   const source = await db
     .select({ mealId: approvedQueue.mealId })
     .from(approvedQueue)
@@ -98,6 +98,38 @@ export async function copyApprovals(fromUserId: number, toUserId: number): Promi
 
   await db.insert(approvedQueue).values(toInsert);
   return toInsert.length;
+}
+
+/**
+ * Puts every catalogue meal this user hasn't decided on into their
+ * approved queue, and returns how many were added.
+ *
+ * The daily email only chooses from a person's approved queue, so a dish
+ * added to the catalogue after they last swiped is invisible to them: never
+ * offered, so never learned about. Approving it gets it into their emails,
+ * where any reply to it becomes a training example for their model. Meals
+ * they swiped left on stay out, as do meals retired from the catalogue.
+ *
+ * Safe to re-run: a second call adds nothing.
+ */
+export async function approveUnseenMeals(userId: number): Promise<number> {
+  requireUserId(userId, "approveUnseenMeals");
+
+  const [catalogue, approved, rejected] = await Promise.all([
+    db.select({ id: meals.id }).from(meals).where(isNull(meals.deletedAt)).orderBy(meals.id),
+    db.select({ mealId: approvedQueue.mealId }).from(approvedQueue).where(eq(approvedQueue.userId, userId)),
+    db.select({ mealId: mealRejections.mealId }).from(mealRejections).where(eq(mealRejections.userId, userId)),
+  ]);
+
+  const toAdd = unseenMealIds(
+    catalogue.map((m) => m.id),
+    approved.map((a) => a.mealId),
+    rejected.map((r) => r.mealId)
+  );
+  if (toAdd.length === 0) return 0;
+
+  await db.insert(approvedQueue).values(toAdd.map((mealId) => ({ userId, mealId })));
+  return toAdd.length;
 }
 
 /** Convenience for the many queries shaped "this user's rows in this table". */

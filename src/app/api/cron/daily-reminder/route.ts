@@ -19,6 +19,17 @@ export const maxDuration = 60;
 const SEND_HOUR = 17;
 
 /**
+ * Meals priced per user per evening. The whole run, every user included,
+ * shares one 60-second limit, and pricing is sequential paid API calls
+ * (8 ingredient names per request, plus one-at-a-time retries for misses).
+ * A few new meals' worth fits comfortably; a whole new catalogue batch
+ * would not, and a run killed mid-pricing sends nobody's email. Unpriced
+ * meals are still suggested meanwhile; `npm run pipeline:price` clears a
+ * backlog in one go from a machine with no time limit.
+ */
+const PRICING_MEALS_PER_RUN = 6;
+
+/**
  * Polled hourly (by .github/workflows/daily-reminder-cron.yml; vercel.json
  * also registers a daily backup). Vercel Cron runs in UTC and the UK shifts
  * between GMT and BST, so the 17:00 check happens here against Europe/London
@@ -145,8 +156,9 @@ async function runForUser(
   // Pricing is shared: the catalogue belongs to everyone, so whoever runs
   // first pays for any new matches and the rest inherit them free.
   await guard("pricing", async () => {
-    const p = await priceApprovedMeals();
-    return p.pricedMealIds.length > 0 ? `priced ${p.pricedMealIds.length} meals` : undefined;
+    const p = await priceApprovedMeals({ maxMeals: PRICING_MEALS_PER_RUN });
+    if (p.pricedMealIds.length === 0) return undefined;
+    return `priced ${p.pricedMealIds.length} meals` + (p.remainingUnpriced > 0 ? `, ${p.remainingUnpriced} still to price` : "");
   });
 
   await guard("training", async () => {

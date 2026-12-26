@@ -4,7 +4,7 @@ import { meals, mealIngredients, mlModel, mealHistory, mealOffers, pantryItems }
 import { isDeclineReason, isPreferenceSignal } from "../declineReasons";
 import { requireUserId } from "../userGuard";
 import { dishFeatures } from "./dishFeatures";
-import { buildFeatureVector, FEATURE_NAMES, type FeatureContext, type MealFeatureExtras } from "./features";
+import { buildFeatureVector, FEATURE_NAMES, sameFeatures, type FeatureContext, type MealFeatureExtras } from "./features";
 import { trainXGBoost, scoreWithXGBoost } from "./xgboostModel";
 import { leaveOneOutEvaluate } from "./evaluate";
 import type { MealRecord } from "../rotationDecision";
@@ -259,6 +259,12 @@ async function getLatestModelBuffer(userId: number): Promise<Uint8Array | null> 
     orderBy: desc(mlModel.trainedAt),
   });
   if (!row) return null;
+  // A model trained before the feature list changed expects a differently
+  // shaped input, and would score today's vectors as garbage (or throw)
+  // rather than fail visibly. Treat it as absent instead: selection falls
+  // back to a random pick among the rule survivors, and the next daily
+  // run retrains on the current features before choosing anything.
+  if (!sameFeatures(row.featureNames, FEATURE_NAMES)) return null;
   return new Uint8Array(Buffer.from(row.modelDataBase64, "base64"));
 }
 

@@ -14,6 +14,8 @@ export interface PriceApprovedResult {
   uniqueIngredientsRequested: number;
   /** Unique names served from already-priced rows, costing nothing. */
   reusedFromCache: number;
+  /** Approved meals still unpriced after this run: non-zero when maxMeals held some back. */
+  remainingUnpriced: number;
 }
 
 type IngredientRow = typeof mealIngredients.$inferSelect;
@@ -168,34 +170,54 @@ export async function priceMealIfNeeded(mealId: number): Promise<PriceMealResult
  * Use priceMealIfNeeded for a single meal on demand; this batch form is worth
  * it when several meals are unpriced at once, since it dedupes names across
  * all of them before spending anything.
+ *
+ * `maxMeals` bounds one run, oldest first. The daily email run passes it
+ * because it has a 60-second limit and pricing is sequential API calls: a
+ * catalogue batch landing in someone's queue all at once (approveUnseenMeals)
+ * would otherwise spend the whole limit pricing, and the function would be
+ * killed before the email went out. Anything held back is picked up by
+ * later runs, and an unpriced meal can still be suggested in the meantime.
  */
-export async function priceApprovedMeals(): Promise<PriceApprovedResult> {
+export async function priceApprovedMeals(opts: { maxMeals?: number } = {}): Promise<PriceApprovedResult> {
   const adapter = getPricingAdapter();
 
-  const unpriced = await db
+  const rows = await db
     .select({ meal: meals })
     .from(approvedQueue)
     .innerJoin(meals, eq(approvedQueue.mealId, meals.id))
-    .where(and(isNull(meals.tier), isNull(meals.deletedAt)));
+    .where(and(isNull(meals.tier), isNull(meals.deletedAt)))
+    .orderBy(meals.id);
 
-  if (unpriced.length === 0) {
+  // One row per person who approved the meal; it only needs pricing once.
+  const unpriced = [...new Map(rows.map(({ meal }) => [meal.id, meal])).values()];
+  const limit = opts.maxMeals ?? Infinity;
+
+  const ingredientsByMeal = new Map<number, IngredientRow[]>();
+  const allIngredients: IngredientRow[] = [];
+  const batch: (typeof unpriced)[number][] = [];
+
+  for (const meal of unpriced) {
+    if (batch.length >= limit) break;
+    const ingredients = await db.query.mealIngredients.findMany({
+      where: eq(mealIngredients.mealId, meal.id),
+    });
+    // A meal with no ingredient lines can't be priced; don't let it take a slot.
+    if (ingredients.length === 0) continue;
+    batch.push(meal);
+    ingredientsByMeal.set(meal.id, ingredients);
+    allIngredients.push(...ingredients);
+  }
+
+  const remainingUnpriced = unpriced.length - batch.length;
+
+  if (batch.length === 0) {
     return {
       pricedMealIds: [],
       estimatedIngredientCount: 0,
       uniqueIngredientsRequested: 0,
       reusedFromCache: 0,
+      remainingUnpriced,
     };
-  }
-
-  const ingredientsByMeal = new Map<number, IngredientRow[]>();
-  const allIngredients: IngredientRow[] = [];
-
-  for (const { meal } of unpriced) {
-    const ingredients = await db.query.mealIngredients.findMany({
-      where: eq(mealIngredients.mealId, meal.id),
-    });
-    ingredientsByMeal.set(meal.id, ingredients);
-    allIngredients.push(...ingredients);
   }
 
   // Deliberately resolved across the whole batch at once: names shared by
@@ -206,9 +228,8 @@ export async function priceApprovedMeals(): Promise<PriceApprovedResult> {
   const pricedMealIds: number[] = [];
   let estimatedIngredientCount = 0;
 
-  for (const { meal } of unpriced) {
+  for (const meal of batch) {
     const ingredients = ingredientsByMeal.get(meal.id) ?? [];
-    if (ingredients.length === 0) continue;
 
     // gramsPurchased/gramsNeeded are persisted (not acted on here) so pantry
     // leftovers can be recorded later, once a Yes reply confirms the meal was
@@ -230,6 +251,7 @@ export async function priceApprovedMeals(): Promise<PriceApprovedResult> {
     estimatedIngredientCount,
     uniqueIngredientsRequested: requested,
     reusedFromCache: reused,
+    remainingUnpriced,
   };
 }
 

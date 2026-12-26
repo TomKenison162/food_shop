@@ -46,7 +46,10 @@ export default function QueuePage() {
     const data = await res.json();
     setPricing(false);
     if (res.ok) {
-      setPriceResult(`Priced ${data.pricedMealIds.length} meal(s).`);
+      setPriceResult(
+        `Priced ${data.pricedMealIds.length} meal(s).` +
+          (data.remainingUnpriced > 0 ? ` ${data.remainingUnpriced} still to price: press again to continue.` : "")
+      );
       loadQueue();
     } else {
       setPriceResult(`Error: ${data.error}`);

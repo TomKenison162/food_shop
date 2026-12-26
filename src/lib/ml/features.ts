@@ -1,7 +1,69 @@
 import type { MealRecord } from "../rotationDecision";
 import { CARB_BASES, type DishFeatures } from "./dishFeatures";
 
-const PROTEIN_BUCKETS = ["beef", "chicken", "pork", "lamb", "fish", "other"] as const;
+const PROTEIN_BUCKETS = ["beef", "chicken", "pork", "lamb", "fish", "veggie", "other"] as const;
+export type ProteinBucket = (typeof PROTEIN_BUCKETS)[number];
+
+/**
+ * Proteins that aren't a bucket name themselves, and the bucket the model
+ * sees them as.
+ *
+ * Without this everything outside the big five landed in "other", so a
+ * chickpea curry, a duck breast and a prawn stir fry all looked the same to
+ * the model, and "doesn't fancy meat-free nights" could never be learned
+ * even though dozens of dishes are meat-free. Shellfish joins fish (it's a
+ * fish night either way, and Prawn Pad Thai was already labelled "fish"),
+ * and every meat-free protein shares one "veggie" column. One column for
+ * the lot rather than one per protein, because each person has only tens of
+ * labelled rows and a column per protein would be fitting noise.
+ *
+ * Turkey, duck and venison stay in "other" on purpose: a handful of dishes
+ * each is too few to learn about separately.
+ *
+ * Every primaryProtein in scripts/demo-meals.ts must be a bucket name or
+ * appear here; demo-meals.test.ts enforces it, so a new dish can't quietly
+ * fall into "other".
+ */
+const PROTEIN_ALIASES: Record<string, ProteinBucket> = {
+  prawns: "fish",
+  seafood: "fish",
+
+  eggs: "veggie",
+  cheese: "veggie",
+  "goats cheese": "veggie",
+  feta: "veggie",
+  halloumi: "veggie",
+  paneer: "veggie",
+  tofu: "veggie",
+  tempeh: "veggie",
+  lentils: "veggie",
+  chickpeas: "veggie",
+  "black beans": "veggie",
+  "cannellini beans": "veggie",
+  "kidney beans": "veggie",
+  mushroom: "veggie",
+  jackfruit: "veggie",
+  aubergine: "veggie",
+  cauliflower: "veggie",
+  "butternut squash": "veggie",
+  "sweet potato": "veggie",
+
+  turkey: "other",
+  duck: "other",
+  venison: "other",
+};
+
+export function proteinBucket(primaryProtein: string): ProteinBucket {
+  const p = primaryProtein.toLowerCase().trim();
+  if ((PROTEIN_BUCKETS as readonly string[]).includes(p)) return p as ProteinBucket;
+  return PROTEIN_ALIASES[p] ?? "other";
+}
+
+/** True when this protein has a deliberate bucket, rather than falling into "other" by default. */
+export function isKnownProtein(primaryProtein: string): boolean {
+  const p = primaryProtein.toLowerCase().trim();
+  return (PROTEIN_BUCKETS as readonly string[]).includes(p) || p in PROTEIN_ALIASES;
+}
 
 export interface FeatureContext {
   dayOfWeek: number; // 0=Sunday .. 6=Saturday
@@ -48,11 +110,9 @@ export const FEATURE_NAMES: string[] = [
   ...CARB_BASES.map((c) => `carb_${c}`),
 ];
 
-function proteinBucket(primaryProtein: string): (typeof PROTEIN_BUCKETS)[number] {
-  const p = primaryProtein.toLowerCase();
-  return (PROTEIN_BUCKETS as readonly string[]).includes(p)
-    ? (p as (typeof PROTEIN_BUCKETS)[number])
-    : "other";
+/** True when a stored model was trained on exactly the current feature list, in the same order. */
+export function sameFeatures(stored: readonly string[], current: readonly string[] = FEATURE_NAMES): boolean {
+  return stored.length === current.length && stored.every((name, i) => name === current[i]);
 }
 
 function tierOrdinal(tier: string | null): number {
